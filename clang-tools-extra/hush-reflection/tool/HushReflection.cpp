@@ -1,5 +1,6 @@
 // Declares clang::SyntaxOnlyAction.
 #include "clang/Frontend/FrontendActions.h"
+#include "clang/Tooling/ArgumentsAdjusters.h"
 #include "clang/Tooling/CommonOptionsParser.h"
 #include "clang/Tooling/Tooling.h"
 // Declares llvm::cl::extrahelp.
@@ -24,7 +25,15 @@ using namespace clang::ast_matchers;
 
 // Apply a custom category to all command-line options so that they are the
 // only ones displayed.
-static llvm::cl::OptionCategory MyToolCategory("my-tool options");
+static llvm::cl::OptionCategory MyToolCategory("hush-reflection options");
+
+static cl::opt<std::string> CompilerTarget(
+  "compiler-target",
+  cl::desc("The compiler's compatibility mode: 'clang' or 'msvc' (defaults to clang)"),
+  cl::value_desc("mode"),
+  cl::init("clang"),
+  cl::cat(MyToolCategory)
+);
 
 // Reflected records are classes marked with any of the hush type attributes.
 DeclarationMatcher HushReflectionMatcher =
@@ -109,13 +118,26 @@ int main(int argc, const char **argv) {
   ClangTool Tool(OptionsParser.getCompilations(),
                  OptionsParser.getSourcePathList());
 
-  Tool.appendArgumentsAdjuster(
-      getInsertArgumentAdjuster("-DHUSH_HEADER_PARSING=1",
-                                clang::tooling::ArgumentInsertPosition::BEGIN));
+  CommandLineArguments AdditionalArgs {
+    "-DHUSH_HEADER_PARSING=1",
+    // Ignore all warnings
+    "-w",
+    #ifdef _WIN64
+    "-D_WIN64"
+    #endif
+  };
 
-  // Ignore all warnings
+  if (CompilerTarget == "msvc") {
+    AdditionalArgs.emplace_back("-target");
+    AdditionalArgs.emplace_back("x86_64-pc-windows-msvc");
+    AdditionalArgs.emplace_back("-fms-compatibility");
+    AdditionalArgs.emplace_back("-fms-extensions");
+  }
+
   Tool.appendArgumentsAdjuster(getInsertArgumentAdjuster(
-      "-w", clang::tooling::ArgumentInsertPosition::BEGIN));
+    AdditionalArgs,
+    ArgumentInsertPosition::BEGIN
+  ));
 
   // Get the current working directory
 
